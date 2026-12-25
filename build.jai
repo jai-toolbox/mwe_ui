@@ -1,71 +1,54 @@
-OUTPUT_EXECUTABLE_NAME := "mwe_ui";
-
-#run {
-
-    set_build_options_dc(.{do_output = false});
-
-    args := get_build_options().compile_time_command_line;
-
-    target_x64     := array_find(args, "-x64");
-    target_arm     := array_find(args, "-arm64");
-
-    cpu_target := CPU;
-    os_target  := OS;
-    if target_x64  cpu_target = .X64;
-    if target_arm  cpu_target = .ARM64;
-
-    target_triple_with_sdk: string;
-    lib_path: string;
-
-    log("Compiling for % %", os_target, cpu_target);
-
-    build_output_directory := "bin";
-    resources_output_directroy := "bin";
-
-    make_directory_if_it_does_not_exist(build_output_directory,     recursive = true);
-    make_directory_if_it_does_not_exist(resources_output_directroy, recursive = true);
-
-    w := compiler_create_workspace("Target workspace");
-    options := get_build_options(w);
-    copy_commonly_propagated_fields(get_build_options(), *options);
-    options.cpu_target = cpu_target;
-    options.os_target  = os_target;
-    options.output_executable_name = OUTPUT_EXECUTABLE_NAME;
-    if target_arm {
-        options.backend = .LLVM;
-        options.llvm_options.target_system_features = "+lse";
-    }
-
-    options.output_path = tprint("%/", build_output_directory);
-
-    import_path: [..] string;
-    array_add(*import_path, ..options.import_path);
-    array_add(*import_path, "src");
-    options.import_path = import_path;
-
-    set_build_options(options, w);
-
-    compiler_begin_intercept(w);
-    add_build_file("src/main.jai", w);
-    while true {
-        message := compiler_wait_for_message();
-        if message.kind == {
-            case .PHASE;
-                phase_message := cast(*Message_Phase) message;
-
-            case .ERROR;
-                exit(1);
-
-            case .COMPLETE;
-                break;
-        }
-    }
-    compiler_end_intercept(w);
-
-};
-
 #import "Basic";
 #import "Compiler";
 #import "File";
 #import "File_Utilities";
-#import "String";
+Build_Cpp :: #import "BuildCpp";
+#import "tbx/packaging";
+
+OUTPUT_EXECUTABLE_NAME :: "mwe_ui";
+
+#run {
+    set_build_options_dc(.{do_output = false});
+
+    config: Build_Setup;
+    init_from_command_line(*config);
+    config.workspace_name = "Toolbox UI Demo";
+    config.executable_name = OUTPUT_EXECUTABLE_NAME;
+    config.main_file = "src/main.jai";
+    config.import_paths = string.["modules/"];
+    config.output_directory = "bin";
+    config.intermediate_directory = ".build";
+    config.data_directory = "data";
+    config.data_package_name = "data.package";
+    config.package_output_directory = "dist";
+
+    if config.arguments.cpu_target == .ARM64 {
+        config.llvm_target_system_features = "+lse";
+    }
+
+    // tbx/engine imports physics, whose allocators use this native shim.
+    if !make_directory_if_it_does_not_exist(".build", recursive = true) exit(1);
+    native_source :: "modules/tbx/physics/physics_native_shims.c";
+    native_object: string;
+    #if OS == .WINDOWS {
+        native_object = ".build/physics_native_shims.obj";
+    } else {
+        native_object = ".build/physics_native_shims.o";
+    }
+
+    source_time, _, source_ok := file_modtime_and_size(native_source);
+    object_time, _, object_ok := file_modtime_and_size(native_object);
+    build_time, _, build_ok := file_modtime_and_size("build.jai");
+    if !source_ok || !object_ok || !build_ok || object_time < source_time || object_time < build_time {
+        #if OS == .WINDOWS {
+            if !Build_Cpp.build_cpp("physics_native_shims", "../modules/tbx/physics/physics_native_shims.c",
+                type = .OBJ_FILE, working_directory = ".build", extra = string.["/O2", "/arch:AVX2"]) exit(1);
+        } else {
+            if !Build_Cpp.build_cpp("physics_native_shims", "../modules/tbx/physics/physics_native_shims.c",
+                type = .OBJ_FILE, working_directory = ".build", extra = string.["-O3", "-mavx2", "-mfma", "-pthread"]) exit(1);
+        }
+    }
+    config.additional_linker_arguments = string.[native_object];
+
+    if !build(config) exit(1);
+};

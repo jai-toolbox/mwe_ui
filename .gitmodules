@@ -1,5 +1,5 @@
 [submodule "src/tbx"]
-	path = src/tbx
+	path = modules/tbx
 	url = git@github.com:jai-toolbox/tbx.git
 [submodule "data/shaders"]
 	path = data/shaders

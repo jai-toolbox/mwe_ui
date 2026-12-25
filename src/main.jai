@@ -1,6 +1,8 @@
 #import "Basic";
-GetRect :: #import "GetRect";
-Simp :: #import "Simp";
+#import "System";
+#import "String";
+#import "File";
+GL_Window :: #import "tbx/opengl/window_creation";
 Window_Creation :: #import "Window_Creation";
 Input :: #import "Input";
 
@@ -11,26 +13,16 @@ Input :: #import "Input";
 
 #import "Hash_Table";
 #import "GL";
-#import "stb_image";
 #import "Math";
 
-main :: () {
-
+run_demo_ui :: () {
+    
     windowed_program : Windowed_Program;
     windowed_program.window_name = "Toolbox UI - Complete Widget Demo";
     init(*windowed_program);
 
-    stbi_set_flip_vertically_on_load(1);
-    font := msdf_font_load("data/fonts/pt_serif/atlas.json", "data/fonts/pt_serif/atlas.png");
-
-    msdf_renderer: Multi_Channel_Signed_Distance_Field_Text_Renderer;
-    init(*msdf_renderer);
-
-    rect_renderer: Absolute_Position_Color_Alpha_Renderer;
-    init(*rect_renderer);
-
-    ui_context: UI_Context;
-    ui_init(*ui_context, *font, *msdf_renderer, *rect_renderer);
+    defer deinit(*windowed_program);
+    if !windowed_program.ui_initialized exit(1);
 
     // startfold demo state 
 
@@ -104,6 +96,9 @@ main :: () {
     show_style_demo    := false;
     show_debug         := false;
 
+    file_browser: Demo_File_Browser;
+    defer destroy_demo_file_browser(*file_browser);
+
     layout_checkbox1 := true;
     layout_checkbox2 := false;
     layout_slider1: float32 = 25.0;
@@ -123,13 +118,10 @@ main :: () {
     while !windowed_program.end_program {
         Input.update_window_events();
 
-        for Input.get_window_resizes() {
-            Simp.update_window(it.window);
-            if it.window == windowed_program.window {
-                windowed_program.window_width  = it.width;
-                windowed_program.window_height = it.height;
-            }
-        }
+        frame_ok, frame_width, frame_height := GL_Window.begin_window_frame(windowed_program.window);
+        if !frame_ok break;
+        windowed_program.window_width = frame_width;
+        windowed_program.window_height = frame_height;
 
         // todo make an engine function that packs all this up so we don't have to do this.
 
@@ -177,9 +169,9 @@ main :: () {
                         scroll_y -= 1.0;
                     }
             }
-
-            GetRect.getrect_handle_event(event);
         }
+
+        if windowed_program.end_program break;
 
         if Input.input_button_states[Input.Key_Code.MOUSE_BUTTON_LEFT] & .DOWN {
             mouse_left_down = true;
@@ -200,7 +192,7 @@ main :: () {
 
         glClearColor(0.10, 0.10, 0.12, 1);
         glClear(GL_COLOR_BUFFER_BIT);
-        defer Simp.swap_buffers(windowed_program.window);
+        defer GL_Window.present_window(windowed_program.window);
 
         w := cast(float32) windowed_program.window_width;
         h := cast(float32) windowed_program.window_height;
@@ -223,6 +215,7 @@ main :: () {
         if ui_button("Advanced")        show_advanced_demo  = !show_advanced_demo;
         if ui_button("Style Demo")      show_style_demo     = !show_style_demo;
         if ui_button("Debug Info")      show_debug          = !show_debug;
+        if ui_button("File Browser")    demo_file_browser_set_open(*file_browser, !file_browser.open);
         ui_end_row();
 
         ui_spacing(4);
@@ -810,35 +803,35 @@ main :: () {
 
                     ui_label("Normal font size label.");
 
-                    ui_push_style_float(.FONT_SIZE, 24.0);
+                    ui_push_style_float(.FONT_SIZE_PX, 24.0);
                     ui_label("Large font (24px)!");
-                    ui_pop_style_float(.FONT_SIZE);
+                    ui_pop_style_float(.FONT_SIZE_PX);
 
-                    ui_push_style_float(.FONT_SIZE, 10.0);
+                    ui_push_style_float(.FONT_SIZE_PX, 10.0);
                     ui_label("Small font (10px)!");
-                    ui_pop_style_float(.FONT_SIZE);
+                    ui_pop_style_float(.FONT_SIZE_PX);
 
                     ui_label("Back to normal font size.");
 
                     ui_spacing(4);
                     ui_label("Changing padding:");
-                    ui_push_style_float(.PADDING, 20.0);
+                    ui_push_style_float(.PADDING_PX, 20.0);
                     ui_button("Big Padding Button");
-                    ui_pop_style_float(.PADDING);
+                    ui_pop_style_float(.PADDING_PX);
 
-                    ui_push_style_float(.PADDING, 2.0);
+                    ui_push_style_float(.PADDING_PX, 2.0);
                     ui_button("Tiny Padding Button");
-                    ui_pop_style_float(.PADDING);
+                    ui_pop_style_float(.PADDING_PX);
 
                     ui_spacing(4);
                     ui_label("Changing button height:");
-                    ui_push_style_float(.BUTTON_HEIGHT, 40.0);
+                    ui_push_style_float(.BUTTON_HEIGHT_PX, 40.0);
                     ui_button("Tall Button");
-                    ui_pop_style_float(.BUTTON_HEIGHT);
+                    ui_pop_style_float(.BUTTON_HEIGHT_PX);
 
-                    ui_push_style_float(.BUTTON_HEIGHT, 18.0);
+                    ui_push_style_float(.BUTTON_HEIGHT_PX, 18.0);
                     ui_button("Short Button");
-                    ui_pop_style_float(.BUTTON_HEIGHT);
+                    ui_pop_style_float(.BUTTON_HEIGHT_PX);
                 }
 
                 if ui_collapsing_header("ui_push_style_color  /  ui_pop_style_color") {
@@ -898,12 +891,82 @@ main :: () {
         }
         // endfold debug
 
+        render_demo_file_browser(*file_browser);
+
         ui_end_frame();
+        render_ui_draw_data_with_opengl(*windowed_program.ui_renderer, *windowed_program.ui_context);
 
         sleep_milliseconds(10);
         reset_temporary_storage();
     }
+    
+}
 
-    ui_destroy(*ui_context);
-    msdf_font_destroy(*font);
+main :: () {
+    run_demo_ui();
+}
+
+FILE_BROWSER_WINDOW_TITLE :: "Shared File Selector";
+
+Demo_File_Browser :: struct {
+    open: bool;
+    directory_mode: bool;
+    selector: UI_File_Select_State;
+    confirmed_path: string;
+    confirmed_directory: bool;
+}
+
+demo_file_browser_set_open :: (state: *Demo_File_Browser, open: bool) {
+    state.open = open;
+    ui_set_window_open(FILE_BROWSER_WINDOW_TITLE, open);
+    if open return;
+
+    ui_file_select_dismiss_popups(*state.selector);
+}
+
+demo_file_browser_record_selection :: (state: *Demo_File_Browser) {
+    if state.confirmed_path.count > 0 free(state.confirmed_path);
+    state.confirmed_path = copy_string(state.selector.selected_path);
+    state.confirmed_directory = state.directory_mode;
+}
+
+render_demo_file_browser :: (state: *Demo_File_Browser) {
+    if !state.open return;
+
+    width := min(840.0, ui_ctx.window_w - 40);
+    height := min(740.0, ui_ctx.window_h - 100);
+    x := (ui_ctx.window_w - width) * 0.5;
+    if ui_begin_window(FILE_BROWSER_WINDOW_TITLE, x, 90, width, height) {
+        // Keep mode switching and confirmation feedback on one compact row.
+        ui_begin_row();
+        ui_checkbox("Directories", *state.directory_mode);
+        layout := ui_current_layout();
+        remaining := max(0.0, ui_available_width() - (layout.next_item_x_px - layout.origin_x));
+        feedback_rect := ui_allocate_rect(remaining, ui_ctx.style.button_height_px);
+        if state.confirmed_path.count > 0 {
+            ui_file_select_cell_text(tprint("Confirmed: %", state.confirmed_path), feedback_rect,
+                                    ui_ctx.style.font_size_px, ui_ctx.style.color_text.vector);
+        }
+        ui_end_row();
+
+        home, home_ok := get_home_directory();
+        start_directory := ifx home_ok && home.count > 0 then home else get_working_directory();
+        mode := ifx state.directory_mode then UI_File_Select_Mode.DIRECTORY else UI_File_Select_Mode.FILE;
+        if ui_file_select("Files", *state.selector, start_directory, mode) {
+            demo_file_browser_record_selection(state);
+        }
+        ui_end_window();
+        if state.selector.cancelled demo_file_browser_set_open(state, false);
+    } else if !ui_is_window_open(FILE_BROWSER_WINDOW_TITLE) {
+        demo_file_browser_set_open(state, false);
+    }
+
+    // Render the shared child dialog after ending the browser's layout/window.
+    if state.open ui_file_select_create_dialog(*state.selector);
+}
+
+destroy_demo_file_browser :: (state: *Demo_File_Browser) {
+    ui_file_select_destroy(*state.selector);
+    if state.confirmed_path.count > 0 free(state.confirmed_path);
+    state.* = .{};
 }
