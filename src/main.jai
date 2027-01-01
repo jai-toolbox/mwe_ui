@@ -14,15 +14,34 @@ Input :: #import "Input";
 #import "Hash_Table";
 #import "GL";
 #import "Math";
+Rendering :: #import "tbx/engine/renderer";
+
+#if OS == .WINDOWS && CPU == .X64 {
+    // This entry point uses the native OpenGL windowed program.
+    #assert(Rendering.RENDERER == .OPENGL);
+    #import "tbx/font";
+    UI_Renderer :: #import "tbx/ui/rendering";
+}
+
+DEFAULT_UI_FONT_PATH :: "data/fonts/ibm_plex/IBMPlexSans-Regular.ttf";
 
 run_demo_ui :: () {
-    
-    windowed_program : Windowed_Program;
+    windowed_program: Windowed_Program;
     windowed_program.window_name = "Toolbox UI - Complete Widget Demo";
+    windowed_program.window_width, windowed_program.window_height =
+        initial_window_pixel_size(windowed_program.window_width, windowed_program.window_height);
     init(*windowed_program);
-
     defer deinit(*windowed_program);
     if !windowed_program.ui_initialized exit(1);
+    #if OS == .WINDOWS && CPU == .X64 {
+        glyph_masks := UI_Renderer.create(DEFAULT_UI_FONT_PATH);
+        if !glyph_masks {
+            log_error("Unable to load UI font '%'.", DEFAULT_UI_FONT_PATH);
+            exit(1);
+        }
+        defer deinit(glyph_masks);
+        attach(*windowed_program.ui_context, glyph_masks);
+    }
 
     // startfold demo state 
 
@@ -122,6 +141,7 @@ run_demo_ui :: () {
         if !frame_ok break;
         windowed_program.window_width = frame_width;
         windowed_program.window_height = frame_height;
+        device_scale := window_device_scale(windowed_program.window);
 
         // todo make an engine function that packs all this up so we don't have to do this.
 
@@ -181,8 +201,8 @@ run_demo_ui :: () {
         }
 
         mx, my, mouse_ok := Window_Creation.get_mouse_pointer_position(windowed_program.window, false);
-        mouse_x := cast(float32) mx;
-        mouse_y := cast(float32) my;
+        mouse_x := cast(float32) mx / device_scale;
+        mouse_y := cast(float32) my / device_scale;
 
         ui_set_modifiers(ctrl_held, shift_held);
 
@@ -194,12 +214,16 @@ run_demo_ui :: () {
         glClear(GL_COLOR_BUFFER_BIT);
         defer GL_Window.present_window(windowed_program.window);
 
-        w := cast(float32) windowed_program.window_width;
-        h := cast(float32) windowed_program.window_height;
+        w := cast(float32) windowed_program.window_width / device_scale;
+        h := cast(float32) windowed_program.window_height / device_scale;
 
         progress += cast(float32) dt * 8.0;
         if progress > 100  progress = 0;
 
+        #if OS == .WINDOWS && CPU == .X64 {
+            glyph_masks.device_scale = device_scale;
+            begin_frame(glyph_masks);
+        }
         ui_begin_frame(mouse_x, mouse_y, mouse_left_down, mouse_right_down, scroll_y, w, h, dt);
 
         // startfold topbar
@@ -893,8 +917,7 @@ run_demo_ui :: () {
 
         render_demo_file_browser(*file_browser);
 
-        ui_end_frame();
-        render_ui_draw_data_with_opengl(*windowed_program.ui_renderer, *windowed_program.ui_context);
+        ui_end(*windowed_program, device_scale);
 
         sleep_milliseconds(10);
         reset_temporary_storage();
@@ -903,6 +926,11 @@ run_demo_ui :: () {
 }
 
 main :: () {
+    #if OS != .WINDOWS || CPU != .X64 {
+        log_error("The glyph-mask text backend requires Windows x64.");
+        exit(1);
+    }
+    enable_per_monitor_dpi_awareness();
     run_demo_ui();
 }
 
