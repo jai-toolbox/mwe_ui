@@ -5,7 +5,7 @@
 } else #if OS_IS_UNIX {
     #load "windows.jai"; // The core and hb-ft declarations use the C ABI on Unix too.
     #scope_module
-    harfbuzz :: #library,system "harfbuzz";
+    harfbuzz :: #library,system "libharfbuzz";
 } else {
     #assert false, "HarfBuzz requires the bundled Windows x64 library or a Unix system library.";
 }

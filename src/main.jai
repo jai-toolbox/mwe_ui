@@ -16,12 +16,11 @@ Input :: #import "Input";
 #import "Math";
 Rendering :: #import "tbx/engine/renderer";
 
-#if OS == .WINDOWS && CPU == .X64 {
-    // This entry point uses the native OpenGL windowed program.
-    #assert(Rendering.RENDERER == .OPENGL);
-    #import "tbx/font";
-    UI_Renderer :: #import "tbx/ui/rendering";
-}
+// This entry point uses the native OpenGL windowed program.
+#assert((OS == .WINDOWS || OS == .LINUX) && CPU == .X64);
+#assert(Rendering.RENDERER == .OPENGL);
+#import "tbx/font";
+UI_Renderer :: #import "tbx/ui/rendering";
 
 DEFAULT_UI_FONT_PATH :: "data/fonts/ibm_plex/IBMPlexSans-Regular.ttf";
 
@@ -33,15 +32,13 @@ run_demo_ui :: () {
     init(*windowed_program);
     defer deinit(*windowed_program);
     if !windowed_program.ui_initialized exit(1);
-    #if OS == .WINDOWS && CPU == .X64 {
-        glyph_masks := UI_Renderer.create(DEFAULT_UI_FONT_PATH);
-        if !glyph_masks {
-            log_error("Unable to load UI font '%'.", DEFAULT_UI_FONT_PATH);
-            exit(1);
-        }
-        defer deinit(glyph_masks);
-        attach(*windowed_program.ui_context, glyph_masks);
+    glyph_masks := UI_Renderer.create(DEFAULT_UI_FONT_PATH);
+    if !glyph_masks {
+        log_error("Unable to load UI font '%'.", DEFAULT_UI_FONT_PATH);
+        exit(1);
     }
+    defer deinit(glyph_masks);
+    attach(*windowed_program.ui_context, glyph_masks);
 
     // startfold demo state 
 
@@ -220,10 +217,8 @@ run_demo_ui :: () {
         progress += cast(float32) dt * 8.0;
         if progress > 100  progress = 0;
 
-        #if OS == .WINDOWS && CPU == .X64 {
-            glyph_masks.device_scale = device_scale;
-            begin_frame(glyph_masks);
-        }
+        glyph_masks.device_scale = device_scale;
+        begin_frame(glyph_masks);
         ui_begin_frame(mouse_x, mouse_y, mouse_left_down, mouse_right_down, scroll_y, w, h, dt);
 
         // startfold topbar
@@ -926,10 +921,6 @@ run_demo_ui :: () {
 }
 
 main :: () {
-    #if OS != .WINDOWS || CPU != .X64 {
-        log_error("The glyph-mask text backend requires Windows x64.");
-        exit(1);
-    }
     enable_per_monitor_dpi_awareness();
     run_demo_ui();
 }
